@@ -1,0 +1,64 @@
+name: Bug Report / 问题反馈
+description: Report a bug or unexpected behavior / 反馈 Bug 或异常行为
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do NOT include real passwords, sensitive clipboard contents, or personal tokens in your report.
+        反馈前请确认已移除或打码真实密码、敏感剪贴板内容或个人隐私信息。
+  - type: input
+    id: version
+    attributes:
+      label: App Version / 应用版本
+      placeholder: e.g. 1.17.2
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS Version & Chip / 系统版本与芯片
+      placeholder: e.g. macOS 27.2.1, Apple M4 (Built-in Notch / External Display)
+    validations:
+      required: true
+  - type: dropdown
+    id: module
+    attributes:
+      label: Affected Area / 涉及模块
+      options:
+        - Main Panel & Search / 主面板与拼音搜索
+        - Clipboard Capture & Deduplication / 采集与去重
+        - Paste & Batch Multi-Select / 粘贴与批量多选
+        - Follow-Up Relay & Paste Queue / 多步接力与排队粘贴
+        - Quick Look & Pin-to-Screen / 空格预览与钉图
+        - Dynamic Island Notch HUD / 刘海屏灵动岛通知与抽屉
+        - Right-⌘ Quick Slots / 右⌘盲打快捷槽位
+        - Offline OCR & Translation / 离线 OCR 与翻译
+        - Permanent Groups & Touch ID / 永久分组与触控 ID
+        - iCloud Drive Sync & Local Backup / iCloud 同步与本地备份
+        - Force Touch Haptics & Sounds / 触控板震动与提示音
+        - Settings & Packaging / 设置与安装打包
+        - Other / 其他
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce / 复现步骤
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Actual Behavior / 预期行为与实际现象
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized Logs or Screenshots / 脱敏日志或截图（可选）
+      placeholder: Paste sanitized error messages or drag screenshots here.

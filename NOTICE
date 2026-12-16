@@ -1,0 +1,41 @@
+ClipKit Paste (ClipKit-Paste-open)
+Copyright 2026 aibin zhang and contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+--------------------------------------------------------------------------------
+Third-Party Notices & Attributions
+--------------------------------------------------------------------------------
+
+1. MacBook Notch Geometry Primitives
+   Adapted from Usage Assistant (Agent-Usage-Monitoring-open)
+   https://github.com/aibinzhang712/Agent-Usage-Monitoring-open
+   File reference: NotchUsage.swift
+   License: Apache License, Version 2.0
+
+2. Bundled Copy Feedback Sound Assets (`Resources/Sounds/`)
+   All bundled `.wav` assets are 16-bit 44.1 kHz PCM normalized from permissive
+   open-source / public-domain UI sound packs (see `Resources/Sounds/ATTRIBUTION.md`):
+   - uisfx (https://github.com/romainsimon/uisfx) — MIT / CC0 audio assets
+     (`copy-minimal.wav`, `copy-glass.wav`, `copy-soft.wav`, `copy-mechanical.wav`,
+      `copy-organic.wav`, `copy-zen.wav`, `copy-studio.wav`)
+   - sfx-kit (https://github.com/wyzowl/sfx-kit) — CC0-1.0 Public Domain
+     (`copy-snap.wav`, `copy-bubble.wav`)
+
+3. Design & Interaction Inspirations (Independent Native Swift Implementations)
+   - Maccy (https://github.com/p0deje/Maccy)
+   - EcoPaste (https://github.com/EcoPasteHub/EcoPaste)
+   - PasteBar (https://github.com/PasteBar/PasteBar-macos)
+   - Clipy (https://github.com/Clipy/Clipy)
+   - CopyQ (https://github.com/hluk/CopyQ)
+
+--------------------------------------------------------------------------------
+Trademark Notice
+--------------------------------------------------------------------------------
+
+Apple, macOS, MacBook, Liquid Glass, Quick Look, Touch ID, iCloud, Vision, and
+Swift are trademarks of Apple Inc. OpenAI, ChatGPT, and Codex are trademarks of
+their respective owners. ClipKit Paste does not bundle or redistribute any
+proprietary third-party audio or binaries. This project is an independent open-source
+macOS utility and is not affiliated with, endorsed by, or sponsored by any of
+these organizations.
