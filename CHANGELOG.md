@@ -2,6 +2,11 @@
 
 All notable changes to **ClipKit Paste** are documented in this file.
 
+## [1.17.3] - 2026-12-16
+
+### Visual & Branding
+- Replaced the application icon with a 100% original macOS 27 Liquid Glass layered-clipboard icon (`Resources/AppIcon.icns`, full 10-resolution `.iconset` masked with Apple's continuous superellipse squircle), updated across the app bundle, About pane, DMG volume icon, and README (`docs/assets/app-icon.png`).
+
 ## [1.17.2] - 2026-12-16
 
 ### Open-Source Release & Compliance

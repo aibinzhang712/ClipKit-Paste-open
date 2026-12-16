@@ -1,8 +1,6 @@
 <div align="center">
 
-<img src="docs/screenshots/panel-dark.png" width="270" alt="ClipKit Paste 深色面板预览" />
-&nbsp;&nbsp;&nbsp;&nbsp;
-<img src="docs/screenshots/panel-light.png" width="270" alt="ClipKit Paste 浅色面板预览" />
+<img src="docs/assets/app-icon.png" width="96" height="96" alt="ClipKit Paste 图标" />
 
 # ClipKit Paste
 
@@ -13,10 +11,16 @@
 [![Platform](https://img.shields.io/badge/macOS-27.0%2B%20(Apple%20Silicon)-000000?logo=apple&logoColor=white)](https://github.com/aibinzhang712/ClipKit-Paste-open/releases)
 [![Swift](https://img.shields.io/badge/Swift-6.4-F05138?logo=swift&logoColor=white)](Package.swift)
 [![Dependencies](https://img.shields.io/badge/Dependencies-Zero-34C759)](Package.swift)
-[![Release](https://img.shields.io/badge/Release-v1.17.2-2ea44f)](https://github.com/aibinzhang712/ClipKit-Paste-open/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v1.17.3-2ea44f)](https://github.com/aibinzhang712/ClipKit-Paste-open/releases/latest)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
 **简体中文** · [English](README.en.md)
+
+<br />
+
+<img src="docs/screenshots/panel-dark.png" width="270" alt="ClipKit Paste 深色面板预览" />
+&nbsp;&nbsp;&nbsp;&nbsp;
+<img src="docs/screenshots/panel-light.png" width="270" alt="ClipKit Paste 浅色面板预览" />
 
 </div>
 
@@ -87,8 +91,8 @@
 
 前往 [GitHub Releases](https://github.com/aibinzhang712/ClipKit-Paste-open/releases/latest) 下载最新版本（Apple Silicon / `macOS 27.0+`）：
 
-- `ClipKit-Paste-1.17.2.dmg`（推荐，打开后拖入 `Applications` 即可安装）
-- `ClipKit-Paste-1.17.2-arm64.zip`
+- `ClipKit-Paste-1.17.3.dmg`（推荐，打开后拖入 `Applications` 即可安装）
+- `ClipKit-Paste-1.17.3-arm64.zip`
 - `SHA256SUMS.txt`（下载后可通过 `shasum -a 256 -c SHA256SUMS.txt` 校验完整性）
 
 > **关于 macOS 临时签名（Gatekeeper）说明**
