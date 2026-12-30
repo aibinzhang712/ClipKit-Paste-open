@@ -10,8 +10,13 @@ enum PasteConfirmation { case waiting, accepted, unsupported }
 public final class PasteTargetWitness {
     let app: NSRunningApplication
     private let application: AXUIElement
-    private let initialElement: AXUIElement?
-    private let initialWindow: AXUIElement?
+    private var initialElement: AXUIElement?
+    private var initialWindow: AXUIElement?
+    private var initialRole: String?
+    private let captureStarted = ContinuousClock.now
+    private static let containerRoles: Set<String> = [
+        "AXApplication", "AXWindow", "AXWebArea", "AXScrollArea", "AXGroup", "AXUnknown"
+    ]
     private var before: Snapshot?
 
     private struct Snapshot {
@@ -26,14 +31,47 @@ public final class PasteTargetWitness {
         self.app = app
         application = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(application, 0.025)
-        guard AXIsProcessTrusted(), !app.isTerminated else {
-            initialElement = nil
-            initialWindow = nil
-            return
-        }
-        initialElement = Self.element(application, kAXFocusedUIElementAttribute)
+        guard AXIsProcessTrusted(), !app.isTerminated else { return }
+        // Chromium starts publishing its accessibility tree on a role query.
+        // AXFocusedUIElement alone can keep returning .noValue on a fresh tab.
+        _ = Self.attribute(application, kAXRoleAttribute)
         initialWindow = Self.element(application, kAXFocusedWindowAttribute)
-        if let initialElement { AXUIElementSetMessagingTimeout(initialElement, 0.025) }
+        captureElement()
+    }
+
+    private var hasConcreteElement: Bool {
+        guard let initialRole else { return false }
+        return !Self.containerRoles.contains(initialRole)
+    }
+
+    private func captureElement() {
+        guard !hasConcreteElement,
+              let element = Self.element(application, kAXFocusedUIElementAttribute) else { return }
+        AXUIElementSetMessagingTimeout(element, 0.025)
+        initialElement = element
+        initialRole = Self.attribute(element, kAXRoleAttribute) as? String
+        if initialWindow == nil { initialWindow = Self.element(element, kAXWindowAttribute) }
+    }
+
+    /// Only fill gaps *before* the panel takes the keyboard. A field seen for
+    /// the first time after dismissal might already be the next form field.
+    func finishCaptureBeforePresentation() async {
+        guard initialWindow == nil || !hasConcreteElement,
+              app.bundleIdentifier != "com.apple.finder", AXIsProcessTrusted() else { return }
+        // Give the renderer time to publish its node while the panel lays out.
+        // A warm editor needs no extra wait. Never replace a known window or field.
+        for delay in [0, 12, 24, 40] {
+            if delay > 0 {
+                guard ContinuousClock.now - captureStarted < .milliseconds(90) else { return }
+                do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+            }
+            guard !Task.isCancelled, isFrontmost else { return }
+            guard let window = Self.element(application, kAXFocusedWindowAttribute) else { continue }
+            if let initialWindow, !CFEqual(initialWindow, window) { return }
+            initialWindow = window
+            captureElement()
+            if hasConcreteElement { return }
+        }
     }
 
     private var isFrontmost: Bool {
@@ -62,9 +100,9 @@ public final class PasteTargetWitness {
         guard let expected = initialElement else {
             return finder && Self.element(application, kAXFocusedUIElementAttribute) == nil
         }
-        guard let role = Self.attribute(expected, kAXRoleAttribute) as? String else { return false }
+        guard let role = initialRole else { return false }
         if let current = Self.element(application, kAXFocusedUIElementAttribute), CFEqual(expected, current) {
-            return finder || !["AXApplication", "AXWindow", "AXWebArea", "AXGroup", "AXUnknown"].contains(role)
+            return finder || hasConcreteElement
         }
 
         guard [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, "AXSearchField"].contains(role),
@@ -76,8 +114,14 @@ public final class PasteTargetWitness {
 
         // Web views can acknowledge AXFocused before the document switches
         // fields. Require the original element to be observable again.
-        do { try await Task.sleep(for: .milliseconds(30)) } catch { return false }
-        return !Task.isCancelled && isFrontmost && isSameTarget
+        for delay in [20, 30, 40] {
+            do { try await Task.sleep(for: .milliseconds(delay)) } catch { return false }
+            guard !Task.isCancelled, hasOriginalWindow else { return false }
+            if let current = Self.element(application, kAXFocusedUIElementAttribute), CFEqual(expected, current) {
+                return true
+            }
+        }
+        return false
     }
 
     var isSameTarget: Bool {

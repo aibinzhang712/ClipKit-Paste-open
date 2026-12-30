@@ -2,6 +2,10 @@
 
 All notable changes to **ClipKit Paste** are documented in this file.
 
+## [1.17.5] - 2026-12-30
+
+- Fixed a Chrome issue where pressing Return in the picker could copy without pasting. ClipKit requests the browser's accessibility tree and retries missing focus information before the picker takes the keyboard. It also allows time for Chrome to confirm a restored field.
+
 ## [1.17.4] - 2026-12-30
 
 - The picker now waits for Return or keypad Enter to be released before handing the keyboard back. Closing Quick Look during a paste no longer takes focus back to the picker.

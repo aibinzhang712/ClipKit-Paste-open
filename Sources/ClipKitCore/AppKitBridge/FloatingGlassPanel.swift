@@ -586,6 +586,7 @@ public final class PanelCoordinator {
         }
     }
     private var panelPasteTarget: PasteTargetWitness?
+    private var presentationTask: Task<Void, Never>?
     private var pendingReturn: (keyCode: UInt16, flags: NSEvent.ModifierFlags)?
     private var localKeyMonitor: Any?
     private var localScrollMonitor: Any?
@@ -797,6 +798,7 @@ public final class PanelCoordinator {
     }
 
     isolated deinit {
+        presentationTask?.cancel()
         GlobalHotkeyManager.shared.setPreviewEscapeIntercept(enabled: false)
         QuickSlotManager.shared.stop()
         removePanelActiveMonitors()
@@ -890,6 +892,7 @@ public final class PanelCoordinator {
     }
 
     public func showMainPanelAtCursor(menuBarAnchor: CGRect? = nil) {
+        presentationTask?.cancel()
         pendingReturn = nil
         QuickSlotManager.shared.refreshTapPermissionState()
         relayController.dismiss(clearSensitiveIfOwned: true)
@@ -928,7 +931,12 @@ public final class PanelCoordinator {
         // A pinned panel is a persistent workspace: summoning it refreshes the
         // paste target but must not reset its query, selection, size, or position.
         if pinnedAlreadyVisible {
-            mainPanel.makeKeyAndOrderFront(nil)
+            presentationTask = Task { @MainActor [weak self, target = panelPasteTarget] in
+                await target?.finishCaptureBeforePresentation()
+                guard let self, !Task.isCancelled, self.visibilityToken == token,
+                      self.isMainPanelVisible, self.panelPasteTarget === target else { return }
+                self.mainPanel.makeKeyAndOrderFront(nil)
+            }
             return
         }
         isPresenting = true
@@ -977,8 +985,10 @@ public final class PanelCoordinator {
         mainPanel.mountContentIfNeeded()
         mainPanel.contentView?.layoutSubtreeIfNeeded()
 
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.visibilityToken == token, self.isPresenting, !self.isHiding else { return }
+        presentationTask = Task { @MainActor [weak self, target = panelPasteTarget] in
+            await target?.finishCaptureBeforePresentation()
+            guard let self, !Task.isCancelled, self.visibilityToken == token,
+                  self.isPresenting, !self.isHiding else { return }
             self.mainPanel.contentView?.layoutSubtreeIfNeeded()
             let frame: CGRect
             if keepPinnedFrame {
@@ -1018,13 +1028,13 @@ public final class PanelCoordinator {
             self.savePanelPosition()
             let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             self.applyEntranceTransform(reduceMotion: reduceMotion)
-            NSAnimationContext.runAnimationGroup { ctx in
+            NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = reduceMotion ? 0 : ClipMotion.entranceDuration
                 ctx.timingFunction = reduceMotion
                     ? CAMediaTimingFunction(name: .linear)
                     : ClipMotion.heroTimingFunction()
                 self.mainPanel.animator().alphaValue = 1
-            }
+            }, completionHandler: nil)
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.visibilityToken == token, self.isMainPanelVisible,
                       self.viewModel.isSearchFocusedDesired else { return }
@@ -1222,6 +1232,8 @@ public final class PanelCoordinator {
     }
 
     public func hideAllPanels(restorePreviousApp: Bool, animated: Bool = false) {
+        presentationTask?.cancel()
+        presentationTask = nil
         pendingReturn = nil
         panelPasteTarget = nil
         savePanelPosition()
