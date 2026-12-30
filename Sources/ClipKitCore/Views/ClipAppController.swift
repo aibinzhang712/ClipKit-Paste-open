@@ -209,6 +209,7 @@ public final class ClipAppDelegate: NSObject, NSApplicationDelegate, NSMenuDeleg
             vm.onPauseStateChanged = { [weak self] paused, _ in
                 self?.syncStatusItemPauseIcon(paused: paused)
             }
+            vm.pasteService.access.checkAtLaunch()
         } catch {
             let alert = NSAlert()
             alert.messageText = "ClipKit Paste 初始化失败"
@@ -218,7 +219,12 @@ public final class ClipAppDelegate: NSObject, NSApplicationDelegate, NSMenuDeleg
         }
     }
 
+    public func applicationDidBecomeActive(_ notification: Notification) {
+        viewModel?.pasteService.access.refresh()
+    }
+
     public func applicationWillTerminate(_ notification: Notification) {
+        viewModel?.pasteService.access.dismissReminder()
         HapticService.shutdown()
         panelCoordinator?.stopRelay()
         PinnedImageController.shared.closeAll()

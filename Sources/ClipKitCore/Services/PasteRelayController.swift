@@ -145,7 +145,8 @@ public final class PasteRelayController {
             CGEventSource.flagsState(.combinedSessionState).contains(.maskCommand)
         }
         self.pasteCommandSender = pasteCommandSender ?? {
-            PasteService.isAccessibilityTrusted(prompt: true) && PasteService.sendCommandV()
+            let target = NSWorkspace.shared.frontmostApplication
+            return pasteService.access.check(for: target, showReminder: true) && PasteService.sendCommandV()
         }
         self.step1SettleDelay = step1SettleDelay
         self.postPasteSettleDelay = postPasteSettleDelay

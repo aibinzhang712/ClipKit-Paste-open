@@ -89,9 +89,9 @@ cat > "$STAGE_BUNDLE/Contents/Info.plist" << 'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.17.5</string>
+    <string>1.17.6</string>
     <key>CFBundleVersion</key>
-    <string>78</string>
+    <string>79</string>
     <key>NSDesktopFolderUsageDescription</key>
     <string>ClipKit Paste 需要访问桌面中的文件，以便正常预览和粘贴您复制的桌面文件。</string>
     <key>NSDocumentsFolderUsageDescription</key>

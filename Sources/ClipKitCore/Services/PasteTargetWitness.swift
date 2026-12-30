@@ -31,7 +31,7 @@ public final class PasteTargetWitness {
         self.app = app
         application = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(application, 0.025)
-        guard AXIsProcessTrusted(), !app.isTerminated else { return }
+        guard !app.isTerminated, PasteService.isAccessibilityTrusted(for: app) else { return }
         // Chromium starts publishing its accessibility tree on a role query.
         // AXFocusedUIElement alone can keep returning .noValue on a fresh tab.
         _ = Self.attribute(application, kAXRoleAttribute)
@@ -57,7 +57,7 @@ public final class PasteTargetWitness {
     /// the first time after dismissal might already be the next form field.
     func finishCaptureBeforePresentation() async {
         guard initialWindow == nil || !hasConcreteElement,
-              app.bundleIdentifier != "com.apple.finder", AXIsProcessTrusted() else { return }
+              app.bundleIdentifier != "com.apple.finder", PasteService.isAccessibilityTrusted(for: app) else { return }
         // Give the renderer time to publish its node while the panel lays out.
         // A warm editor needs no extra wait. Never replace a known window or field.
         for delay in [0, 12, 24, 40] {

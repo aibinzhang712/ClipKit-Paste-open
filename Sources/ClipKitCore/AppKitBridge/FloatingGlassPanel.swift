@@ -866,8 +866,7 @@ public final class PanelCoordinator {
         } else {
             let front = NSWorkspace.shared.frontmostApplication
             let target = (front?.bundleIdentifier == Bundle.main.bundleIdentifier) ? lastActiveApp : front
-            _ = viewModel.pasteService.triggerAutoPaste(into: target) { _ in }
-            viewModel.onClipboardNotice?(ClipboardNotice(kind: .pasteSuccess, count: 1, detail: "已粘贴译文"))
+            submitBackgroundPaste(into: target, success: "已粘贴译文")
         }
     }
 
@@ -921,7 +920,7 @@ public final class PanelCoordinator {
             lastActiveApp = externalFront
         }
         // Capture before either the main panel or its search field takes the keyboard.
-        panelPasteTarget = lastActiveApp.map(PasteTargetWitness.init(app:))
+        capturePanelTarget()
 
         mainPanel.collectionBehavior = FloatingGlassPanel.panelCollectionBehavior(
             isPinned: viewModel.isWindowPinned,
@@ -973,7 +972,8 @@ public final class PanelCoordinator {
         let visibleFrame = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
         let size = WindowAnchorCalculator.fittedPanelSize(viewModel.settings.rememberedPanelSize, visibleFrame: visibleFrame)
         let oldFrame = mainPanel.visualFrame
-        let caretAnchorRect = (menuBarAnchor == nil && !keepPinnedFrame && viewModel.settings.panelPositionMode == .caret)
+        let caretAnchorRect = (menuBarAnchor == nil && !keepPinnedFrame && viewModel.settings.panelPositionMode == .caret
+                               && viewModel.pasteService.access.warning == nil)
             ? CaretAnchorLocator.locateCaretScreenRect(in: lastActiveApp?.processIdentifier)
             : nil
 
@@ -1154,6 +1154,11 @@ public final class PanelCoordinator {
 
     private func captureChangedSpaceTarget() {
         guard panelPasteTarget?.app.processIdentifier != lastActiveApp?.processIdentifier else { return }
+        capturePanelTarget()
+    }
+
+    private func capturePanelTarget() {
+        viewModel.pasteService.access.pickerWillOpen(for: lastActiveApp)
         panelPasteTarget = lastActiveApp.map(PasteTargetWitness.init(app:))
     }
 
@@ -1500,8 +1505,14 @@ public final class PanelCoordinator {
         if !viewModel.isWindowPinned { hideAllPanels(restorePreviousApp: copyOnly) }
     }
 
+    // Check before releasing the keyboard or changing clipboard ownership.
+    // The user can still choose Option-Return without granting access.
+    private func canAutoPasteFromPanel() -> Bool {
+        viewModel.pasteService.access.check(for: panelPasteTarget?.app ?? lastActiveApp)
+    }
+
     private func performZipPasteAndClose(item: ClipItem) {
-        guard viewModel.zippingItemId == nil else { return }
+        guard viewModel.zippingItemId == nil, canAutoPasteFromPanel() else { return }
         let target = panelPasteTarget
         let token = visibilityToken
         viewModel.zippingItemId = item.id
@@ -1511,7 +1522,8 @@ public final class PanelCoordinator {
             do {
                 let zipURL = try await self.viewModel.pasteService.createFolderZip(for: item)
                 self.viewModel.zippingItemId = nil
-                guard self.visibilityToken == token, self.panelPasteTarget === target else { return }
+                guard self.visibilityToken == token, self.panelPasteTarget === target,
+                      self.canAutoPasteFromPanel() else { return }
                 self.releasePanelForPaste()
 
                 let submitted = self.viewModel.pasteService.publishZipAndPaste(
@@ -1540,6 +1552,7 @@ public final class PanelCoordinator {
     }
 
     private func performSingleStepPasteAndClose(step: ClipFollowUpStep) {
+        guard canAutoPasteFromPanel() else { return }
         viewModel.cancelPendingSelectionActions()
         stopSequentialPasteQueue()
         relayController.dismiss(clearSensitiveIfOwned: true)
@@ -1588,7 +1601,7 @@ public final class PanelCoordinator {
         plainTextOnly: Bool,
         copyOnly: Bool
     ) {
-        guard !items.isEmpty else { return }
+        guard !items.isEmpty, copyOnly || canAutoPasteFromPanel() else { return }
         viewModel.cancelPendingSelectionActions()
         stopSequentialPasteQueue()
         relayController.dismiss(clearSensitiveIfOwned: true)
@@ -1747,7 +1760,7 @@ public final class PanelCoordinator {
                 guard let self, self.isMainPanelVisible else { return event }
                 if event.type == .keyUp { return self.handleReturnRelease(event) }
                 if self.viewModel.isWindowPinned, self.panelPasteTarget == nil, event.window == self.mainPanel {
-                    self.panelPasteTarget = self.lastActiveApp.map(PasteTargetWitness.init(app:))
+                    self.capturePanelTarget()
                 }
                 if event.type == .keyDown {
                     if !event.isARepeat { self.pendingReturn = nil }
@@ -2168,10 +2181,24 @@ public final class PanelCoordinator {
             return
         }
         viewModel.monitor.suppressNextChange(changeCount: changeCount)
-        _ = viewModel.pasteService.triggerAutoPaste(into: effectiveTarget) { _ in }
         HapticService.levelChange()
         let titleText = (item.title?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
             ?? CardPresentationMetrics.analyzeText(item.cardPreviewText, maxPreviewChars: 18).previewText
-        viewModel.onClipboardNotice?(ClipboardNotice(kind: .pasteSuccess, count: 1, detail: "槽位 \(slot) · \(titleText)"))
+        submitBackgroundPaste(into: effectiveTarget, success: "槽位 \(slot) · \(titleText)")
+    }
+
+    private func submitBackgroundPaste(into target: NSRunningApplication?, success: String) {
+        guard let target else {
+            viewModel.onClipboardNotice?(ClipboardNotice(kind: .copySuccess, count: 1, detail: "已仅复制，请按 ⌘V 粘贴"))
+            return
+        }
+        viewModel.pasteService.submitAutoPaste(into: target, target: nil) { [weak self] result in
+            guard let self else { return }
+            if case .failed(let message) = result.state(count: 1, attachments: false) {
+                self.viewModel.onClipboardNotice?(ClipboardNotice(kind: .pasteError, detail: message))
+            } else {
+                self.viewModel.onClipboardNotice?(ClipboardNotice(kind: .pasteSuccess, count: 1, detail: success))
+            }
+        }
     }
 }

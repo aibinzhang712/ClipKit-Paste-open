@@ -2,6 +2,11 @@
 
 All notable changes to **ClipKit Paste** are documented in this file.
 
+## [1.17.6] - 2026-12-30
+
+- ClipKit checks Accessibility access at launch, offers a shortcut to System Settings when access is missing, and rechecks after you open settings.
+- The picker checks access to the destination before closing. If access is missing, the selection stays visible and Option-Return still copies it. Quick slots and translated text now wait for paste submission before reporting success.
+
 ## [1.17.5] - 2026-12-30
 
 - Fixed a Chrome issue where pressing Return in the picker could copy without pasting. ClipKit requests the browser's accessibility tree and retries missing focus information before the picker takes the keyboard. It also allows time for Chrome to confirm a restored field.

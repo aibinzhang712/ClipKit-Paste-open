@@ -340,6 +340,25 @@ public struct ClipMainPanelView: View {
             if viewModel.isCapturePaused {
                 pausedCaptureBanner
             }
+            if let warning = viewModel.pasteService.access.warning, !isShowingInlineAuth {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(ClipPalette.warning)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(warning).fontWeight(.medium)
+                        Text("按 ⌥↩ 仅复制，再到目标位置按 ⌘V").foregroundStyle(.secondary)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("系统设置…") { viewModel.pasteService.access.openSettings() }
+                        .controlSize(.small)
+                }
+                .font(.system(size: 12))
+                .padding(10)
+                .background(ClipPalette.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                .padding(.horizontal, ClipMetric.headerInset)
+                .padding(.bottom, 6)
+            }
             if let notice = viewModel.pasteFailureNotice, !isShowingInlineAuth, !viewModel.isAutomaticPasteActive {
                 let actionItem = viewModel.currentUnavailableActionItem()
                 PasteFailureBanner(

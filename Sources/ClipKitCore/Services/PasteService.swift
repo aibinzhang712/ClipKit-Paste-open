@@ -9,12 +9,16 @@ public enum BatchPasteState: Sendable {
 }
 
 enum PasteSubmission {
-    case submitted, focusUnavailable, interrupted
+    case submitted, permissionDenied, focusUnavailable, interrupted
 
     func state(count: Int, attachments: Bool, clearsSensitive: Bool = false) -> BatchPasteState {
         switch self {
         case .submitted:
             return .submitted(count, attachments)
+        case .permissionDenied:
+            return .failed(clearsSensitive
+                ? "缺少辅助功能权限，未自动粘贴。敏感内容将自动清除"
+                : "缺少辅助功能权限，已仅复制。请在目标位置按 ⌘V")
         case .focusUnavailable:
             return .failed(clearsSensitive
                 ? "无法确认原输入框，敏感内容将自动清除，请重新定位后重试"
@@ -27,6 +31,7 @@ enum PasteSubmission {
 
 @MainActor
 public final class PasteService {
+    let access = PasteAccessController()
     private let assetStore: AssetStore
     private var activePasteGeneration: UInt64 = 0
     private var batchTask: Task<Void, Never>?
@@ -37,9 +42,13 @@ public final class PasteService {
         self.assetStore = assetStore
     }
 
-    public static func isAccessibilityTrusted(prompt: Bool = false) -> Bool {
-        let options = ["AXTrustedCheckOptionPrompt": prompt] as CFDictionary
-        return AXIsProcessTrustedWithOptions(options)
+    public static func isAccessibilityTrusted(prompt: Bool = false, for app: NSRunningApplication? = nil) -> Bool {
+        var options: [String: Any] = ["AXTrustedCheckOptionPrompt": prompt]
+        // On macOS 27.3 a global check can succeed for a different app.
+        if #available(macOS 27.3, *), let id = app?.bundleIdentifier {
+            options[kAXTrustedCheckOptionTargetBundleIdentifier as String] = id
+        }
+        return AXIsProcessTrustedWithOptions(options as CFDictionary)
     }
 
     /// Writes ONLY the pure original clipboard payload (never `item.title`) to `NSPasteboard.general`.
@@ -307,7 +316,7 @@ public final class PasteService {
                       NSPasteboard.general.changeCount == previousClipboard else { throw CancellationError() }
                 guard let change = payload.write(to: .general) else { throw BatchClipboardError.encodeFailed }
                 monitor.suppressNextChange(changeCount: change)
-                if !copyOnly, let targetApp, Self.isAccessibilityTrusted(prompt: true) {
+                if !copyOnly, let targetApp {
                     let result = await self.sendWhenReady(into: targetApp, target: target, changeCount: change, generation: generation)
                     guard !Task.isCancelled, self.activePasteGeneration == generation else { return }
                     let state = result.state(count: payload.count, attachments: payload.containsAttachments)
@@ -335,7 +344,7 @@ public final class PasteService {
     }
 
     /// Restores `targetApp` focus (if needed) and synthesizes `⌘V` once Accessibility is granted.
-    /// Automatically prompts macOS Accessibility permission sheet on first attempt if not yet granted.
+    /// Missing access is reported separately from an explicit copy-only action.
     @discardableResult
     public func triggerAutoPaste(into targetApp: NSRunningApplication?, completion: ((Bool) -> Void)? = nil) -> Bool {
         submitAutoPaste(into: targetApp, target: nil) { completion?($0 == .submitted) }
@@ -347,7 +356,7 @@ public final class PasteService {
         completion: @escaping (PasteSubmission) -> Void
     ) -> Bool {
         cancelPendingPaste()
-        guard let targetApp, Self.isAccessibilityTrusted(prompt: true) else { return false }
+        guard let targetApp else { return false }
 
         let pasteGen = activePasteGeneration
         let changeCount = NSPasteboard.general.changeCount
@@ -369,6 +378,7 @@ public final class PasteService {
                 NSPasteboard.general.changeCount == changeCount
         }
         guard stillCurrent() else { return .interrupted }
+        guard access.check(for: app, showReminder: true) else { return .permissionDenied }
         // A nonactivating panel usually leaves the browser active. Do not
         // reactivate it needlessly or steal focus from a newly selected app.
         if let target {
@@ -447,14 +457,10 @@ public final class PasteService {
         onBatchStateChange?(.validated([item.id]))
         monitor.suppressNextChange(changeCount: published.changeCount)
         let hasAttachment = item.contentType == .image || item.contentType == .file
-        if !triggerAutoPaste(into: targetApp, completion: { [weak self] submitted in
+        if !submitAutoPaste(into: targetApp, target: nil, completion: { [weak self] result in
             guard let self else { return }
-            if submitted {
-                self.onBatchStateChange?(.submitted(1, hasAttachment))
-            } else {
-                self.onBatchStateChange?(.copied(1, hasAttachment))
-            }
-            onCompleted(submitted, published)
+            self.onBatchStateChange?(result.state(count: 1, attachments: hasAttachment))
+            onCompleted(result == .submitted, published)
         }) {
             onBatchStateChange?(.copied(1, hasAttachment))
             onCompleted(false, published)

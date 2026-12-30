@@ -23,7 +23,7 @@ public struct SettingsRootView: View {
     @AppStorage("clipkit.settings.selectedPane") private var selectedPaneRaw = SettingsPane.general.rawValue
     @State private var settingsSearch = ""
     @State private var retentionUnit: RetentionUnit = .days
-    @State private var accessibilityTrusted = false
+    private var pasteAccess: PasteAccessController { viewModel.pasteService.access }
     @State private var inputMonitoringTrusted = false
     @State private var quickSlotTapStatus: QuickSlotTapStatus = .needsAccessibility
     @State private var pasteboardAccessBehavior = NSPasteboard.general.accessBehavior
@@ -355,6 +355,9 @@ public struct SettingsRootView: View {
             refreshLoginItem()
             refreshPermissions()
         }
+        .onChange(of: pasteAccess.warning) { _, _ in
+            quickSlotTapStatus = QuickSlotManager.shared.refreshTapPermissionState()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshLoginItem()
             refreshPermissions()
@@ -388,8 +391,7 @@ public struct SettingsRootView: View {
 
                 HStack(spacing: 8) {
                     Button("申请辅助功能权限") {
-                        _ = PasteService.isAccessibilityTrusted(prompt: true)
-                        openSystemSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+                        pasteAccess.openSettings()
                     }
                     .controlSize(.small)
 
@@ -1295,10 +1297,9 @@ public struct SettingsRootView: View {
                     }
                 }
                 LabeledContent("辅助功能") {
-                    Text(accessibilityTrusted ? "已允许" : "未允许").foregroundStyle(.secondary)
-                    Button(accessibilityTrusted ? "系统设置…" : "申请权限…") {
-                        _ = PasteService.isAccessibilityTrusted(prompt: true)
-                        openSystemSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+                    Text(pasteAccess.warning ?? "已允许").foregroundStyle(.secondary)
+                    Button(pasteAccess.warning == nil ? "系统设置…" : "申请权限…") {
+                        pasteAccess.openSettings()
                     }
                 }
                 LabeledContent("输入监控") {
@@ -1378,7 +1379,7 @@ public struct SettingsRootView: View {
     }
 
     private func refreshPermissions() {
-        accessibilityTrusted = PasteService.isAccessibilityTrusted(prompt: false)
+        pasteAccess.refresh()
         inputMonitoringTrusted = CGPreflightListenEventAccess()
         quickSlotTapStatus = QuickSlotManager.shared.refreshTapPermissionState()
         pasteboardAccessBehavior = viewModel.monitor.pasteboardAccessBehavior
