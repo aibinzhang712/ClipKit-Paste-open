@@ -7,8 +7,8 @@ enum PasteConfirmation { case waiting, accepted, unsupported }
 /// Reads the target's actual accessibility element, never the clipboard. A
 /// clipboard utility fetching promised bytes is not evidence of an insertion.
 @MainActor
-final class PasteTargetWitness {
-    private let app: NSRunningApplication
+public final class PasteTargetWitness {
+    let app: NSRunningApplication
     private let application: AXUIElement
     private let initialElement: AXUIElement?
     private let initialWindow: AXUIElement?
@@ -20,13 +20,64 @@ final class PasteTargetWitness {
         let attachments: Int
     }
 
-    init(app: NSRunningApplication) {
+    /// The panel only needs identity. Never read text, selected text or a
+    /// password when the user summons it, even if AX exposes those values.
+    public init(app: NSRunningApplication) {
         self.app = app
         application = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetMessagingTimeout(application, 0.15)
+        AXUIElementSetMessagingTimeout(application, 0.025)
+        guard AXIsProcessTrusted(), !app.isTerminated else {
+            initialElement = nil
+            initialWindow = nil
+            return
+        }
         initialElement = Self.element(application, kAXFocusedUIElementAttribute)
         initialWindow = Self.element(application, kAXFocusedWindowAttribute)
-        if let element = initialElement { before = Self.snapshot(element) }
+        if let initialElement { AXUIElementSetMessagingTimeout(initialElement, 0.025) }
+    }
+
+    private var isFrontmost: Bool {
+        !app.isTerminated && app.isActive &&
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier
+    }
+
+    private var hasOriginalWindow: Bool {
+        guard isFrontmost, let initialWindow,
+              let current = Self.element(application, kAXFocusedWindowAttribute) else { return false }
+        return CFEqual(initialWindow, current)
+    }
+
+    /// A window or web area alone cannot distinguish adjacent form controls.
+    /// Only refocus an existing text input in the original foreground window.
+    /// No synthetic click, window raise or search by title/coordinates.
+    func restoreFocusIfNeeded() async -> Bool {
+        guard isFrontmost else { return false }
+        let finder = app.bundleIdentifier == "com.apple.finder"
+        // Finder can receive files directly on the desktop without a key window.
+        if finder && initialWindow == nil {
+            guard Self.element(application, kAXFocusedWindowAttribute) == nil else { return false }
+        } else {
+            guard hasOriginalWindow else { return false }
+        }
+        guard let expected = initialElement else {
+            return finder && Self.element(application, kAXFocusedUIElementAttribute) == nil
+        }
+        guard let role = Self.attribute(expected, kAXRoleAttribute) as? String else { return false }
+        if let current = Self.element(application, kAXFocusedUIElementAttribute), CFEqual(expected, current) {
+            return finder || !["AXApplication", "AXWindow", "AXWebArea", "AXGroup", "AXUnknown"].contains(role)
+        }
+
+        guard [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, "AXSearchField"].contains(role),
+              let owner = Self.element(expected, kAXWindowAttribute),
+              let initialWindow, CFEqual(owner, initialWindow),
+              hasOriginalWindow, !Task.isCancelled,
+              AXUIElementSetAttributeValue(expected, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success
+        else { return false }
+
+        // Web views can acknowledge AXFocused before the document switches
+        // fields. Require the original element to be observable again.
+        do { try await Task.sleep(for: .milliseconds(30)) } catch { return false }
+        return !Task.isCancelled && isFrontmost && isSameTarget
     }
 
     var isSameTarget: Bool {

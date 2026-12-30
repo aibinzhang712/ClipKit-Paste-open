@@ -578,9 +578,15 @@ public final class PanelCoordinator {
 
     private var lastActiveApp: NSRunningApplication? {
         didSet {
+            if oldValue?.processIdentifier != lastActiveApp?.processIdentifier {
+                pendingReturn = nil
+                if viewModel.isWindowPinned { panelPasteTarget = nil }
+            }
             viewModel.targetApplicationName = lastActiveApp?.localizedName
         }
     }
+    private var panelPasteTarget: PasteTargetWitness?
+    private var pendingReturn: (keyCode: UInt16, flags: NSEvent.ModifierFlags)?
     private var localKeyMonitor: Any?
     private var localScrollMonitor: Any?
     private var globalClickMonitor: Any?
@@ -653,9 +659,10 @@ public final class PanelCoordinator {
         }
         quickLookController.onPanelDidClose = { [weak self] in
             guard let self else { return }
+            let restoreKey = self.viewModel.isPreviewOpen && self.isMainPanelVisible
             self.viewModel.isPreviewOpen = false
             self.syncPreviewEscapeIntercept()
-            if self.mainPanel.isVisible && !self.mainPanel.isKeyWindow {
+            if restoreKey && !self.mainPanel.isKeyWindow {
                 self.mainPanel.makeKey()
             }
         }
@@ -735,6 +742,7 @@ public final class PanelCoordinator {
                 case .ignoreDuplicate:
                     return
                 case .absorbSpaceSettleAndRestoreKeyFocus:
+                    self.captureChangedSpaceTarget()
                     self.restorePanelKeyFocusIfVisible()
                     return
                 case .dismissImmediately:
@@ -754,6 +762,7 @@ public final class PanelCoordinator {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.mainPanel.isVisible && !self.isHiding else { return }
+                self.pendingReturn = nil
                 let now = ProcessInfo.processInfo.systemUptime
                 let visiblePID = self.topVisibleExternalAppPID(atAppKitPoint: NSEvent.mouseLocation)
                 if self.spaceTransitionGuard.shouldAbsorbActiveSpaceChange(
@@ -763,6 +772,7 @@ public final class PanelCoordinator {
                     if let front = NSWorkspace.shared.frontmostApplication,
                        front.bundleIdentifier != Bundle.main.bundleIdentifier {
                         self.lastActiveApp = front
+                        self.captureChangedSpaceTarget()
                     }
                     self.restorePanelKeyFocusIfVisible()
                     return
@@ -880,6 +890,7 @@ public final class PanelCoordinator {
     }
 
     public func showMainPanelAtCursor(menuBarAnchor: CGRect? = nil) {
+        pendingReturn = nil
         QuickSlotManager.shared.refreshTapPermissionState()
         relayController.dismiss(clearSensitiveIfOwned: true)
         let pinnedAlreadyVisible = viewModel.isWindowPinned && mainPanel.isVisible && !isHiding
@@ -906,6 +917,8 @@ public final class PanelCoordinator {
         } else if let externalFront {
             lastActiveApp = externalFront
         }
+        // Capture before either the main panel or its search field takes the keyboard.
+        panelPasteTarget = lastActiveApp.map(PasteTargetWitness.init(app:))
 
         mainPanel.collectionBehavior = FloatingGlassPanel.panelCollectionBehavior(
             isPinned: viewModel.isWindowPinned,
@@ -1013,7 +1026,8 @@ public final class PanelCoordinator {
                 self.mainPanel.animator().alphaValue = 1
             }
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.visibilityToken == token, self.mainPanel.isVisible else { return }
+                guard let self, self.visibilityToken == token, self.isMainPanelVisible,
+                      self.viewModel.isSearchFocusedDesired else { return }
                 self.viewModel.searchFocusToken &+= 1
                 if self.viewModel.pasteFailureNotice != nil { self.viewModel.revealNextUnavailablePasteItem() }
                 if let searchField = self.findEditableTextField(in: self.mainPanel.contentView) {
@@ -1128,6 +1142,11 @@ public final class PanelCoordinator {
         }
     }
 
+    private func captureChangedSpaceTarget() {
+        guard panelPasteTarget?.app.processIdentifier != lastActiveApp?.processIdentifier else { return }
+        panelPasteTarget = lastActiveApp.map(PasteTargetWitness.init(app:))
+    }
+
     private func restorePanelKeyFocusIfVisible() {
         let applyFocus: @MainActor () -> Void = { [weak self] in
             guard let self, self.mainPanel.isVisible, !self.isHiding else { return }
@@ -1203,6 +1222,8 @@ public final class PanelCoordinator {
     }
 
     public func hideAllPanels(restorePreviousApp: Bool, animated: Bool = false) {
+        pendingReturn = nil
+        panelPasteTarget = nil
         savePanelPosition()
         isPresenting = false
         spaceTransitionGuard.reset()
@@ -1210,7 +1231,7 @@ public final class PanelCoordinator {
         if viewModel.authService.isAuthenticating {
             viewModel.authService.cancel()
         }
-        closePreview()
+        closePreview(restorePanelFocus: false)
         removePanelActiveMonitors()
         viewModel.isSearchFocusedDesired = false
         mainPanel.makeFirstResponder(nil)
@@ -1266,10 +1287,11 @@ public final class PanelCoordinator {
         syncPreviewEscapeIntercept()
     }
 
-    public func closePreview() {
-        viewModel.isPreviewOpen = false
+    public func closePreview(restorePanelFocus: Bool = true) {
+        if !restorePanelFocus { viewModel.isPreviewOpen = false }
         GlobalHotkeyManager.shared.setPreviewEscapeIntercept(enabled: false)
         quickLookController.close()
+        viewModel.isPreviewOpen = false
     }
 
     /// Opens the selected item(s) directly in macOS Preview.app (for images/PDFs)
@@ -1372,6 +1394,7 @@ public final class PanelCoordinator {
 
     @discardableResult
     public func handleEscapeKeyAction() -> Bool {
+        pendingReturn = nil
         guard mainPanel.isVisible else { return false }
 
         if viewModel.authService.isAuthenticating {
@@ -1452,10 +1475,23 @@ public final class PanelCoordinator {
         quickLookController.refreshIfVisible(for: targets, assetStore: viewModel.assetStore)
     }
 
+    private func releasePanelForPaste(copyOnly: Bool = false) {
+        pendingReturn = nil
+        viewModel.isSearchFocusedDesired = false
+        mainPanel.makeFirstResponder(nil)
+        if viewModel.isWindowPinned {
+            closePreview(restorePanelFocus: false)
+            // The next interaction with a pinned panel starts a new paste.
+            panelPasteTarget = nil
+        }
+        mainPanel.resignKey()
+        if !viewModel.isWindowPinned { hideAllPanels(restorePreviousApp: copyOnly) }
+    }
+
     private func performZipPasteAndClose(item: ClipItem) {
         guard viewModel.zippingItemId == nil else { return }
-        let targetApp = lastActiveApp
-        let shouldHidePanel = !viewModel.isWindowPinned
+        let target = panelPasteTarget
+        let token = visibilityToken
         viewModel.zippingItemId = item.id
 
         Task { @MainActor [weak self] in
@@ -1463,17 +1499,14 @@ public final class PanelCoordinator {
             do {
                 let zipURL = try await self.viewModel.pasteService.createFolderZip(for: item)
                 self.viewModel.zippingItemId = nil
-
-                self.mainPanel.makeFirstResponder(nil)
-                self.mainPanel.resignKey()
-                self.viewModel.isSearchFocusedDesired = false
-                if shouldHidePanel { self.hideAllPanels(restorePreviousApp: false) }
-                else { self.closePreview() }
+                guard self.visibilityToken == token, self.panelPasteTarget === target else { return }
+                self.releasePanelForPaste()
 
                 let submitted = self.viewModel.pasteService.publishZipAndPaste(
                     zipURL: zipURL,
-                    into: targetApp,
+                    into: target?.app,
                     monitor: self.viewModel.monitor,
+                    target: target,
                     onInterruption: { [weak self] message in
                         self?.viewModel.showToast(message)
                     }
@@ -1501,13 +1534,8 @@ public final class PanelCoordinator {
         singleStepClearTask?.cancel()
         singleStepClearTask = nil
 
-        let targetApp = lastActiveApp
-        let shouldHidePanel = !viewModel.isWindowPinned
-        mainPanel.makeFirstResponder(nil)
-        mainPanel.resignKey()
-        viewModel.isSearchFocusedDesired = false
-        if shouldHidePanel { hideAllPanels(restorePreviousApp: false) }
-        else { closePreview() }
+        let target = panelPasteTarget
+        releasePanelForPaste()
 
         let previousChangeCount = queuePasteboard.changeCount
         let changeCount = viewModel.pasteService.writePlainText(
@@ -1520,18 +1548,16 @@ public final class PanelCoordinator {
             return
         }
         viewModel.monitor.suppressNextChange(changeCount: changeCount)
-        let started = viewModel.pasteService.triggerAutoPaste(into: targetApp) { [weak self] submitted in
-            guard let self else { return }
-            if submitted {
-                self.viewModel.pasteService.onBatchStateChange?(.submitted(1, false))
-            } else {
-                self.viewModel.pasteService.onBatchStateChange?(.copied(1, false))
-            }
+        let clearsSensitive = step.isSensitive && viewModel.settings.relayAutoClearSensitive
+        let started = viewModel.pasteService.submitAutoPaste(into: target?.app, target: target) { [weak self] result in
+            self?.viewModel.pasteService.onBatchStateChange?(
+                result.state(count: 1, attachments: false, clearsSensitive: clearsSensitive)
+            )
         }
         if !started {
             viewModel.pasteService.onBatchStateChange?(.copied(1, false))
         }
-        if step.isSensitive && viewModel.settings.relayAutoClearSensitive {
+        if clearsSensitive {
             singleStepClearTask = Task { @MainActor [weak self] in
                 do { try await Task.sleep(for: .milliseconds(1800)) } catch { return }
                 guard let self, !Task.isCancelled else { return }
@@ -1558,7 +1584,7 @@ public final class PanelCoordinator {
         singleStepClearTask = nil
         pendingInterruptedSnapshot = nil
         pendingInterruptedNotice = nil
-        let targetApp = lastActiveApp
+        let target = panelPasteTarget
         viewModel.beginPasteAttempt(items: items)
 
         // Validate single-item originals BEFORE hiding/resetting the panel.
@@ -1573,15 +1599,10 @@ public final class PanelCoordinator {
 
         let prePasteSnapshot = viewModel.captureSessionSnapshot()
         let shouldHidePanel = !viewModel.isWindowPinned
+        let cursorAnchor = NSEvent.mouseLocation
+        releasePanelForPaste(copyOnly: copyOnly)
 
         if items.count == 1, let single = items.first, single.hasFollowUpSteps, !copyOnly {
-            let cursorAnchor = NSEvent.mouseLocation
-            mainPanel.makeFirstResponder(nil)
-            mainPanel.resignKey()
-            viewModel.isSearchFocusedDesired = false
-            if shouldHidePanel { hideAllPanels(restorePreviousApp: false) }
-            else { closePreview() }
-
             let previous = NSPasteboard.general.changeCount
             let changeCount = viewModel.pasteService.writeToPasteboard(item: single, plainTextOnly: plainTextOnly)
             guard changeCount != previous else {
@@ -1593,16 +1614,13 @@ public final class PanelCoordinator {
             viewModel.pasteService.onBatchStateChange?(.validated([single.id]))
             viewModel.monitor.suppressNextChange(changeCount: changeCount)
             let hasAttachment = single.contentType == .image || single.contentType == .file
-            let started = viewModel.pasteService.triggerAutoPaste(into: targetApp) { [weak self] submitted in
+            let started = viewModel.pasteService.submitAutoPaste(into: target?.app, target: target) { [weak self] result in
                 guard let self else { return }
-                if submitted {
-                    self.viewModel.pasteService.onBatchStateChange?(.submitted(1, hasAttachment))
-                } else {
-                    self.viewModel.pasteService.onBatchStateChange?(.copied(1, hasAttachment))
-                }
+                self.viewModel.pasteService.onBatchStateChange?(result.state(count: 1, attachments: hasAttachment))
+                guard result != .interrupted else { return }
                 self.relayController.startRelay(
                     for: single,
-                    step1Completed: submitted,
+                    step1Completed: result == .submitted,
                     step1ChangeCount: changeCount,
                     anchorPoint: cursorAnchor
                 )
@@ -1619,15 +1637,9 @@ public final class PanelCoordinator {
             return
         }
 
-        mainPanel.makeFirstResponder(nil)
-        mainPanel.resignKey()
-        viewModel.isSearchFocusedDesired = false
-        if shouldHidePanel { hideAllPanels(restorePreviousApp: copyOnly) }
-        else { closePreview() }
-
         _ = viewModel.pasteService.pasteBatch(
             items: items, separator: separator, plainTextOnly: plainTextOnly, copyOnly: copyOnly,
-            into: targetApp, monitor: viewModel.monitor,
+            into: target?.app, monitor: viewModel.monitor, target: target,
             onInterruption: { [weak self] _, detail in
                 guard let self else { return }
                 // Report in place and in the status menu; never reopen a panel
@@ -1653,13 +1665,8 @@ public final class PanelCoordinator {
         viewModel.beginPasteAttempt(items: items)
         let target = lastActiveApp
         let anchor = mainPanel.isVisible ? CGPoint(x: mainPanel.visualFrame.midX, y: mainPanel.visualFrame.maxY) : NSEvent.mouseLocation
-        if !viewModel.isWindowPinned {
-            hideAllPanels(restorePreviousApp: true)
-        } else {
-            closePreview()
-            mainPanel.resignKey()
-            target?.activate()
-        }
+        releasePanelForPaste(copyOnly: true)
+        if viewModel.isWindowPinned { target?.activate() }
         relayController.startItemQueue(items: items, anchorPoint: anchor)
     }
 
@@ -1722,9 +1729,20 @@ public final class PanelCoordinator {
 
     private func installPanelActiveMonitors() {
         if localKeyMonitor == nil {
-            localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self else { return event }
-                return self.handleLocalKeyDown(event)
+            localKeyMonitor = NSEvent.addLocalMonitorForEvents(
+                matching: [.keyDown, .keyUp, .leftMouseDown, .rightMouseDown]
+            ) { [weak self] event in
+                guard let self, self.isMainPanelVisible else { return event }
+                if event.type == .keyUp { return self.handleReturnRelease(event) }
+                if self.viewModel.isWindowPinned, self.panelPasteTarget == nil, event.window == self.mainPanel {
+                    self.panelPasteTarget = self.lastActiveApp.map(PasteTargetWitness.init(app:))
+                }
+                if event.type == .keyDown {
+                    if !event.isARepeat { self.pendingReturn = nil }
+                    return self.handleLocalKeyDown(event)
+                }
+                self.pendingReturn = nil
+                return event
             }
         }
 
@@ -1738,15 +1756,21 @@ public final class PanelCoordinator {
         if globalClickMonitor == nil {
             globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    guard let self,
-                          self.mainPanel.isVisible,
-                          !self.viewModel.isWindowPinned,
+                    guard let self, self.isMainPanelVisible,
                           !self.viewModel.isModalDialogActive,
                           !self.viewModel.authService.isAuthenticating else { return }
                     let mouse = NSEvent.mouseLocation
                     let inMain = self.mainPanel.visualFrame.contains(mouse)
                     let inQuickLook = self.quickLookController.currentPanelFrame?.contains(mouse) ?? false
                     if !inMain && !inQuickLook {
+                        self.pendingReturn = nil
+                        if self.viewModel.isWindowPinned {
+                            // The next click back into the panel can target another
+                            // field even if the application did not change.
+                            self.panelPasteTarget = nil
+                            self.viewModel.cancelPendingSelectionActions()
+                            return
+                        }
                         self.hideAllPanels(restorePreviousApp: false, animated: true)
                     }
                 }
@@ -1760,6 +1784,9 @@ public final class PanelCoordinator {
             ]
             windowKeyObservers = keyNotificationNames.map { name in
                 NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    if name == NSWindow.didResignKeyNotification {
+                        MainActor.assumeIsolated { self?.pendingReturn = nil }
+                    }
                     DispatchQueue.main.async { [weak self] in
                         self?.syncPreviewEscapeIntercept()
                     }
@@ -1787,6 +1814,22 @@ public final class PanelCoordinator {
             }
             windowKeyObservers.removeAll()
         }
+    }
+
+    // Consume the down event and all its repeats in ClipKit. Only hand the
+    // keyboard back after the matching Return / keypad Enter has been released.
+    private func handleReturnRelease(_ event: NSEvent) -> NSEvent? {
+        guard let pendingReturn, pendingReturn.keyCode == event.keyCode else { return event }
+        self.pendingReturn = nil
+        guard mainPanel.isKeyWindow || quickLookController.isKeyWindow else { return nil }
+        let flags = pendingReturn.flags
+        if flags.contains([.command, .shift]) {
+            if queueCurrentItem != nil { advancePasteQueue() }
+            else { viewModel.startSequentialPasteQueue() }
+        } else {
+            viewModel.pasteSelectedItems(plainTextOnly: flags.contains(.shift), copyOnly: flags.contains(.option))
+        }
+        return nil
     }
 
     private func handleLocalKeyDown(_ event: NSEvent) -> NSEvent? {
@@ -1828,6 +1871,11 @@ public final class PanelCoordinator {
             return event
         }
 
+        if keyCode == kVK_Return || keyCode == kVK_ANSI_KeypadEnter {
+            if !event.isARepeat { pendingReturn = (event.keyCode, flags) }
+            return nil
+        }
+
         // When QLPreviewPanel is the key window, pass native Quick Look shortcuts
         // (Cmd+/Cmd-/Cmd0 zoom, Cmd+C Live Text copy, Cmd+A select, Cmd+F find, Markup typing)
         // straight through, intercepting only clipboard-navigation & close/paste/open keys.
@@ -1858,14 +1906,6 @@ public final class PanelCoordinator {
             case kVK_DownArrow where flags.isEmpty || flags == .shift:
                 viewModel.moveSelection(delta: 1, extendSelection: flags.contains(.shift))
                 refreshPreviewIfOpen()
-                return nil
-            case kVK_Return, kVK_ANSI_KeypadEnter:
-                if flags.contains(.command) && flags.contains(.shift) {
-                    if queueCurrentItem != nil { advancePasteQueue() }
-                    else { viewModel.startSequentialPasteQueue() }
-                    return nil
-                }
-                viewModel.pasteSelectedItems(plainTextOnly: flags.contains(.shift), copyOnly: flags.contains(.option))
                 return nil
             default:
                 return event
@@ -2009,15 +2049,6 @@ public final class PanelCoordinator {
                 return nil
             }
             return event
-
-        case kVK_Return, kVK_ANSI_KeypadEnter:
-            if flags.contains(.command) && flags.contains(.shift) {
-                if queueCurrentItem != nil { advancePasteQueue() }
-                else { viewModel.startSequentialPasteQueue() }
-                return nil
-            }
-            viewModel.pasteSelectedItems(plainTextOnly: flags.contains(.shift), copyOnly: flags.contains(.option))
-            return nil
 
         case kVK_Escape:
             handleEscapeKeyAction()

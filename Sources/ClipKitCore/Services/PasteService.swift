@@ -8,6 +8,23 @@ public enum BatchPasteState: Sendable {
     case validated([UUID])
 }
 
+enum PasteSubmission {
+    case submitted, focusUnavailable, interrupted
+
+    func state(count: Int, attachments: Bool, clearsSensitive: Bool = false) -> BatchPasteState {
+        switch self {
+        case .submitted:
+            return .submitted(count, attachments)
+        case .focusUnavailable:
+            return .failed(clearsSensitive
+                ? "无法确认原输入框，敏感内容将自动清除，请重新定位后重试"
+                : "无法确认原粘贴位置，已仅复制。请点回目标位置按 ⌘V")
+        case .interrupted:
+            return .failed("本次粘贴已中止，请重新选择内容")
+        }
+    }
+}
+
 @MainActor
 public final class PasteService {
     private let assetStore: AssetStore
@@ -236,6 +253,7 @@ public final class PasteService {
     public func pasteBatch(
         items: [ClipItem], separator: BatchJoinSeparator, plainTextOnly: Bool, copyOnly: Bool,
         into targetApp: NSRunningApplication?, monitor: ClipboardMonitor,
+        target: PasteTargetWitness? = nil,
         onInterruption: ((Int, String) -> Void)? = nil
     ) -> Bool {
         cancelPendingPaste()
@@ -258,15 +276,11 @@ public final class PasteService {
                 onBatchStateChange?(.copied(1, hasAttachment))
                 return true
             }
-            if !triggerAutoPaste(into: targetApp, completion: { [weak self] submitted in
+            if !submitAutoPaste(into: targetApp, target: target, completion: { [weak self] result in
                 guard let self else { return }
-                if submitted {
-                    self.onBatchStateChange?(.submitted(1, hasAttachment))
-                } else {
-                    let detail = "本次粘贴未提交，请回到目标应用重试"
-                    self.onBatchStateChange?(.failed(detail))
-                    onInterruption?(0, detail)
-                }
+                let state = result.state(count: 1, attachments: hasAttachment)
+                self.onBatchStateChange?(state)
+                if case .failed(let detail) = state { onInterruption?(0, detail) }
             }) {
                 onBatchStateChange?(.copied(1, hasAttachment))
                 return false
@@ -289,20 +303,16 @@ public final class PasteService {
                     throw NSError(domain: "ClipKitPaste", code: 1, userInfo: [NSLocalizedDescriptionKey: "准备期间剪贴板已改变，本次操作已取消"])
                 }
                 self.onBatchStateChange?(.ready(payload.count))
-                if !copyOnly, let targetApp, Self.isAccessibilityTrusted(prompt: true) {
-                    NSApp.yieldActivation(to: targetApp)
-                    targetApp.activate()
-                    await Self.waitUntilActive(targetApp)
-                    guard !Task.isCancelled, self.activePasteGeneration == generation else { return }
-                    guard targetApp.isActive else { throw NSError(domain: "ClipKitPaste", code: 2, userInfo: [NSLocalizedDescriptionKey: "目标应用已切换，本次粘贴已取消"]) }
-                }
                 guard !Task.isCancelled, self.activePasteGeneration == generation,
                       NSPasteboard.general.changeCount == previousClipboard else { throw CancellationError() }
                 guard let change = payload.write(to: .general) else { throw BatchClipboardError.encodeFailed }
                 monitor.suppressNextChange(changeCount: change)
-                if !copyOnly, let targetApp, targetApp.isActive, Self.isAccessibilityTrusted() {
-                    guard Self.synthesizeCommandV() else { throw NSError(domain: "ClipKitPaste", code: 3, userInfo: [NSLocalizedDescriptionKey: "未能触发粘贴，整批内容已保留在剪贴板，可按 ⌘V 粘贴"]) }
-                    self.onBatchStateChange?(.submitted(payload.count, payload.containsAttachments))
+                if !copyOnly, let targetApp, Self.isAccessibilityTrusted(prompt: true) {
+                    let result = await self.sendWhenReady(into: targetApp, target: target, changeCount: change, generation: generation)
+                    guard !Task.isCancelled, self.activePasteGeneration == generation else { return }
+                    let state = result.state(count: payload.count, attachments: payload.containsAttachments)
+                    self.onBatchStateChange?(state)
+                    if case .failed(let detail) = state { onInterruption?(0, detail) }
                 } else {
                     self.onBatchStateChange?(.copied(payload.count, payload.containsAttachments))
                 }
@@ -328,32 +338,59 @@ public final class PasteService {
     /// Automatically prompts macOS Accessibility permission sheet on first attempt if not yet granted.
     @discardableResult
     public func triggerAutoPaste(into targetApp: NSRunningApplication?, completion: ((Bool) -> Void)? = nil) -> Bool {
+        submitAutoPaste(into: targetApp, target: nil) { completion?($0 == .submitted) }
+    }
+
+    @discardableResult
+    func submitAutoPaste(
+        into targetApp: NSRunningApplication?, target: PasteTargetWitness?,
+        completion: @escaping (PasteSubmission) -> Void
+    ) -> Bool {
         cancelPendingPaste()
-        guard let targetApp else { return false }
-        NSApp.yieldActivation(to: targetApp)
-        targetApp.activate()
-        guard Self.isAccessibilityTrusted(prompt: true) else {
-            return false
-        }
+        guard let targetApp, Self.isAccessibilityTrusted(prompt: true) else { return false }
 
         let pasteGen = activePasteGeneration
         let changeCount = NSPasteboard.general.changeCount
         batchTask = Task { @MainActor [weak self] in
-            await Self.waitUntilActive(targetApp)
-            guard let self, !Task.isCancelled, self.activePasteGeneration == pasteGen,
-                  NSPasteboard.general.changeCount == changeCount,
-                  targetApp.isActive else {
-                if let self, self.activePasteGeneration == pasteGen {
-                    self.batchTask = nil
-                    if !Task.isCancelled { completion?(false) }
-                }
-                return
-            }
-            let submitted = Self.synthesizeCommandV()
+            guard let self else { return }
+            let result = await self.sendWhenReady(into: targetApp, target: target, changeCount: changeCount, generation: pasteGen)
+            guard !Task.isCancelled, self.activePasteGeneration == pasteGen else { return }
             self.batchTask = nil
-            completion?(submitted)
+            completion(result)
         }
         return true
+    }
+
+    private func sendWhenReady(
+        into app: NSRunningApplication, target: PasteTargetWitness?, changeCount: Int, generation: UInt64
+    ) async -> PasteSubmission {
+        func stillCurrent() -> Bool {
+            !Task.isCancelled && activePasteGeneration == generation &&
+                NSPasteboard.general.changeCount == changeCount
+        }
+        guard stillCurrent() else { return .interrupted }
+        // A nonactivating panel usually leaves the browser active. Do not
+        // reactivate it needlessly or steal focus from a newly selected app.
+        if let target {
+            let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            guard app.processIdentifier == target.app.processIdentifier, !app.isTerminated,
+                  frontPID == app.processIdentifier || frontPID == ProcessInfo.processInfo.processIdentifier
+            else { return .focusUnavailable }
+        }
+        if !app.isActive {
+            NSApp.yieldActivation(to: app)
+            app.activate()
+        }
+        await Self.waitUntilActive(app)
+        guard stillCurrent() else { return .interrupted }
+        if let target {
+            let confirmed = await target.restoreFocusIfNeeded()
+            guard stillCurrent() else { return .interrupted }
+            guard confirmed else { return .focusUnavailable }
+        }
+        guard app.isActive, NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier
+        else { return .focusUnavailable }
+        return Self.synthesizeCommandV() ? .submitted : .interrupted
     }
 
     static func waitUntilActive(_ targetApp: NSRunningApplication?) async {
@@ -508,6 +545,7 @@ public final class PasteService {
         zipURL: URL,
         into targetApp: NSRunningApplication?,
         monitor: ClipboardMonitor,
+        target: PasteTargetWitness? = nil,
         onInterruption: ((String) -> Void)? = nil
     ) -> Bool {
         let pb = NSPasteboard.general
@@ -516,13 +554,8 @@ public final class PasteService {
             return false
         }
         monitor.suppressNextChange(changeCount: pb.changeCount)
-        if !triggerAutoPaste(into: targetApp, completion: { [weak self] submitted in
-            guard let self else { return }
-            if submitted {
-                self.onBatchStateChange?(.submitted(1, true))
-            } else {
-                self.onBatchStateChange?(.copied(1, true))
-            }
+        if !submitAutoPaste(into: targetApp, target: target, completion: { [weak self] result in
+            self?.onBatchStateChange?(result.state(count: 1, attachments: true))
         }) {
             onBatchStateChange?(.copied(1, true))
             return false

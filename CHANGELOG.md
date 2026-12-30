@@ -2,6 +2,11 @@
 
 All notable changes to **ClipKit Paste** are documented in this file.
 
+## [1.17.4] - 2026-12-30
+
+- The picker now waits for Return or keypad Enter to be released before handing the keyboard back. Closing Quick Look during a paste no longer takes focus back to the picker.
+- Panel pastes remember the original window and control. If focus moves, ClipKit tries to restore the original input in that window. When it cannot verify the destination, it keeps the selection on the clipboard for manual paste and leaves the first relay step pending.
+
 ## [1.17.3] - 2026-12-16
 
 ### Visual & Branding

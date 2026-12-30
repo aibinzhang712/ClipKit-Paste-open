@@ -185,7 +185,7 @@ public final class PasteRelayController {
             PasteRelayStep(
                 id: item.id,
                 stepNumber: 1,
-                label: "第 1 步",
+                label: step1Completed ? "第 1 步" : "点回原输入框",
                 text: item.plainText,
                 isSensitive: false,
                 isCompleted: step1Completed
