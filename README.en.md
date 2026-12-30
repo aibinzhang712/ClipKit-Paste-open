@@ -11,7 +11,7 @@ Built 100% with Apple system frameworks (`Swift 6.4` + `SwiftUI` + minimal `AppK
 [![Platform](https://img.shields.io/badge/macOS-27.0%2B%20(Apple%20Silicon)-000000?logo=apple&logoColor=white)](https://github.com/aibinzhang712/ClipKit-Paste-open/releases)
 [![Swift](https://img.shields.io/badge/Swift-6.4-F05138?logo=swift&logoColor=white)](Package.swift)
 [![Dependencies](https://img.shields.io/badge/Dependencies-Zero-34C759)](Package.swift)
-[![Release](https://img.shields.io/badge/Release-v1.17.3-2ea44f)](https://github.com/aibinzhang712/ClipKit-Paste-open/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v1.17.6-2ea44f)](https://github.com/aibinzhang712/ClipKit-Paste-open/releases/latest)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
 [简体中文](README.md) · **English**
@@ -91,8 +91,8 @@ See [CHANGELOG.md](CHANGELOG.md) for the complete version history.
 
 Download the latest release from [GitHub Releases](https://github.com/aibinzhang712/ClipKit-Paste-open/releases/latest) (Apple Silicon / `macOS 27.0+`):
 
-- `ClipKit-Paste-1.17.3.dmg` *(recommended — drag into `Applications`)*
-- `ClipKit-Paste-1.17.3-arm64.zip`
+- `ClipKit-Paste-1.17.6.dmg` *(recommended — drag into `Applications`)*
+- `ClipKit-Paste-1.17.6-arm64.zip`
 - `SHA256SUMS.txt` *(verify via `shasum -a 256 -c SHA256SUMS.txt`)*
 
 > **macOS Gatekeeper (Ad-hoc Signing) Notice**
