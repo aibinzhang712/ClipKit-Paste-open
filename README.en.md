@@ -26,13 +26,49 @@ Built 100% with Apple system frameworks (`Swift 6.4` + `SwiftUI` + minimal `AppK
 
 ---
 
-## Interface Preview
+## Interface Previews
 
-> All previews are rendered natively from isolated offline synthetic fixtures and contain zero real clipboard or personal data.
+> All 15 screenshots below are rendered natively from isolated offline synthetic fixtures — 100% authentic macOS UI with zero real clipboard or personal data.
 
-| Drag-Sweep Batch Multi-Select & Atomic Paste | Pinyin Initials Fuzzy Search (`fbq` → `发版前自检清单`) |
+### Fuzzy Search, On-Device OCR Highlights, Batch Paste & Quick Slots
+
+| Pinyin Initials Search (`fbq` → Text, Code & Image OCR) | On-Device Vision OCR 2-Line Yellow Highlight (`SHA-256`) |
 | :---: | :---: |
-| <img src="docs/screenshots/panel-batch.png" width="270" alt="ClipKit Paste Batch Multi-Select Preview" /> | <img src="docs/screenshots/panel-search.png" width="270" alt="ClipKit Paste Pinyin Initials Search Preview" /> |
+| <img src="docs/screenshots/panel-search.png" width="280" alt="ClipKit Paste Pinyin Initials Search Preview" /> | <img src="docs/screenshots/panel-ocr-search.png" width="280" alt="ClipKit Paste Vision OCR Yellow Highlight Search Preview" /> |
+
+| 60fps Drag-Sweep Batch Multi-Select & Atomic Paste | Right-`⌘ + 1~9` 3×3 Blind-Paste Quick Slot Dial |
+| :---: | :---: |
+| <img src="docs/screenshots/panel-batch.png" width="280" alt="ClipKit Paste Batch Multi-Select Preview" /> | <img src="docs/screenshots/panel-quick-slots.png" width="280" alt="ClipKit Paste Right-Command Quick Slot Dial Preview" /> |
+
+### MacBook Notch Dynamic Island HUD (All 4 Interactive Modes)
+
+<div align="center">
+  <img src="docs/screenshots/notch-dynamic-island.png" width="760" alt="ClipKit Paste MacBook Notch Dynamic Island HUD: Copy wing notice, capture paused alert, multi-step paste relay drawer, and 3x3 quick slot dial" />
+</div>
+
+### Multi-Step Follow-Up Paste Relay Editor & Floating Pill (External Displays)
+
+<div align="center">
+  <img src="docs/screenshots/panel-relay-workflow.png" width="760" alt="ClipKit Paste Follow-Up Steps Editor and Floating Paste Relay Mini-Capsule & Expanded Card" />
+</div>
+
+### Native macOS 27 8-Pane Settings Hub
+
+| Appearance · Live Liquid Glass Preview & 3 Placement Modes | Notifications · Notch Alerts, 9 Sounds & 4-Level Force Touch Haptics |
+| :---: | :---: |
+| <img src="docs/screenshots/settings-appearance.png" width="420" alt="ClipKit Paste Appearance and Liquid Glass Preview Settings" /> | <img src="docs/screenshots/settings-notifications.png" width="420" alt="ClipKit Paste Notch Notifications, Sounds, and Force Touch Haptics Settings" /> |
+
+| General · Login Launch, Menu Bar Toggle, Hotkey & Relay Policies | Groups · Permanent Groups, Local File Copies & `.clipkitbackup` |
+| :---: | :---: |
+| <img src="docs/screenshots/settings-general.png" width="420" alt="ClipKit Paste General and Follow-Up Relay Settings" /> | <img src="docs/screenshots/settings-groups.png" width="420" alt="ClipKit Paste Permanent Groups and Backup Settings" /> |
+
+| iCloud · Serverless iCloud Drive Sync & Attachment Caps | Privacy & Permissions · Permission Matrix & Ignored Apps |
+| :---: | :---: |
+| <img src="docs/screenshots/settings-icloud.png" width="420" alt="ClipKit Paste Serverless iCloud Drive Sync Settings" /> | <img src="docs/screenshots/settings-privacy.png" width="420" alt="ClipKit Paste Privacy and System Permissions Settings" /> |
+
+<div align="center">
+  <img src="docs/screenshots/settings-about.png" width="540" alt="ClipKit Paste About Pane with Original macOS 27 Liquid Glass Icon" />
+</div>
 
 ---
 

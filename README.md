@@ -28,11 +28,47 @@
 
 ## 界面预览
 
-> 所有界面预览均由离线合成测试夹具原生渲染生成，不包含任何真实剪贴板或个人隐私数据。
+> 以下全部 15 张界面预览均由离线合成测试夹具原生渲染生成，100% 真实呈现应用界面，不包含任何真实剪贴板或个人隐私数据。
 
-| 拖动批量多选与原子拼接粘贴 | 拼音首字母缩写模糊检索（`fbq` → `发版前自检清单`） |
+### 智能检索、OCR 摘录、批量粘贴与快捷槽位
+
+| 拼音首字母模糊检索（`fbq` 命中文本、代码与截图 OCR） | Vision 离线 OCR 2 行原生黄色高亮摘录（`SHA-256`） |
 | :---: | :---: |
-| <img src="docs/screenshots/panel-batch.png" width="270" alt="ClipKit Paste 批量多选与原子粘贴预览" /> | <img src="docs/screenshots/panel-search.png" width="270" alt="ClipKit Paste 拼音首字母搜索预览" /> |
+| <img src="docs/screenshots/panel-search.png" width="280" alt="ClipKit Paste 拼音首字母搜索预览" /> | <img src="docs/screenshots/panel-ocr-search.png" width="280" alt="ClipKit Paste Vision OCR 黄色高亮摘录搜索预览" /> |
+
+| 60fps 滑动批量多选与原子拼接粘贴 | 右 `⌘ + 1~9` 面板快捷盲打 3×3 槽位盘 |
+| :---: | :---: |
+| <img src="docs/screenshots/panel-batch.png" width="280" alt="ClipKit Paste 批量多选与原子粘贴预览" /> | <img src="docs/screenshots/panel-quick-slots.png" width="280" alt="ClipKit Paste 右 Command 快捷盲打槽位盘预览" /> |
+
+### MacBook 刘海屏灵动岛 HUD 四形态全景
+
+<div align="center">
+  <img src="docs/screenshots/notch-dynamic-island.png" width="760" alt="ClipKit Paste MacBook 刘海屏灵动岛四形态全景：复制提示、暂停监听恢复、多步接力抽屉与 3x3 快捷槽位盘" />
+</div>
+
+### 多步跟进接力（Follow-Up Relay）编辑器与外接屏悬浮浮窗
+
+<div align="center">
+  <img src="docs/screenshots/panel-relay-workflow.png" width="760" alt="ClipKit Paste 多步跟进接力编辑器与外接屏悬浮胶囊/卡片预览" />
+</div>
+
+### macOS 27 原生 8 页签设置中心
+
+| 外观 · 实时玻璃材质预览与 3 种呼出位置 | 通知与声音 · 刘海通知、9 套提示音与 Force Touch 4 档震动 |
+| :---: | :---: |
+| <img src="docs/screenshots/settings-appearance.png" width="420" alt="ClipKit Paste 外观与实时玻璃材质预览设置" /> | <img src="docs/screenshots/settings-notifications.png" width="420" alt="ClipKit Paste 刘海通知、提示音与 Force Touch 震动设置" /> |
+
+| 通用 · 开机启动、状态栏开关、热键与接力策略 | 分组 · 永久记忆分组、文件副本保护与 `.clipkitbackup` 备份 |
+| :---: | :---: |
+| <img src="docs/screenshots/settings-general.png" width="420" alt="ClipKit Paste 通用与多步接力设置" /> | <img src="docs/screenshots/settings-groups.png" width="420" alt="ClipKit Paste 永久记忆分组与本地备份设置" /> |
+
+| iCloud · 免证书 iCloud 云盘原子同步与附件上限 | 隐私与权限 · macOS 权限矩阵、敏感内容过滤与忽略应用 |
+| :---: | :---: |
+| <img src="docs/screenshots/settings-icloud.png" width="420" alt="ClipKit Paste 免证书 iCloud Drive 同步设置" /> | <img src="docs/screenshots/settings-privacy.png" width="420" alt="ClipKit Paste 系统权限与隐私过滤设置" /> |
+
+<div align="center">
+  <img src="docs/screenshots/settings-about.png" width="540" alt="ClipKit Paste 关于页与原创 macOS 27 Liquid Glass 图标" />
+</div>
 
 ---
 
